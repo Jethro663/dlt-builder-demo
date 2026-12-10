@@ -52,7 +52,7 @@ function Town({ path, go }) {
 
   if (!project) return <div className="tw-loading">Opening Neo Diwa Learning Town…</div>
   return <div className="tw">
-    <TownCanvas project={project} filter="all" zoomFactor={zoomFactor} resetCameraKey={cameraResetKey} onZoomChange={setZoomFactor} onSelect={(placement) => setSelection(placement?.id || null)} className="tw-canvas" />
+    <TownCanvas project={project} filter="all" showGrid={false} zoomFactor={zoomFactor} resetCameraKey={cameraResetKey} onZoomChange={setZoomFactor} onSelect={(placement) => setSelection(placement?.id || null)} className="tw-canvas" />
     <AnimatePresence>
       {intro && !leaving && <motion.div className="tw-intro" onClick={start} initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }}>
         <motion.div className="tw-sign" animate={{ y: [0, -12, 0], rotate: [-1, 1, -1] }} transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}>
