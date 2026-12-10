@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <pattern id="soft-clover" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="5" r="1.2" fill="#b9e77b" opacity=".5"/>
+      <circle cx="12" cy="11" r="1" fill="#77bd49" opacity=".28"/>
+      <path d="M7 13l1-3m0 3 2-2" stroke="#d0ee9b" stroke-width="1" stroke-linecap="round" opacity=".55"/>
+    </pattern>
+  </defs>
+  <rect width="64" height="64" fill="#8bd15a"/>
+  <path d="M11 18c3-5 10-5 13-1 3 4 0 9-5 10-6 1-11-4-8-9zm30 27c2-4 8-6 12-2 3 4 0 9-5 10-5 0-9-4-7-8z" fill="#9cdb64" opacity=".42"/>
+  <rect width="64" height="64" fill="url(#soft-clover)"/>
+  <g fill="#eff5bd" opacity=".8">
+    <circle cx="29" cy="18" r="1.3"/><circle cx="31" cy="20" r="1.3"/><circle cx="29" cy="22" r="1.3"/><circle cx="27" cy="20" r="1.3"/><circle cx="29" cy="20" r=".9" fill="#f1c95d"/>
+    <circle cx="19" cy="43" r="1.2"/><circle cx="21" cy="45" r="1.2"/><circle cx="19" cy="47" r="1.2"/><circle cx="17" cy="45" r="1.2"/><circle cx="19" cy="45" r=".8" fill="#f1c95d"/>
+  </g>
+</svg>

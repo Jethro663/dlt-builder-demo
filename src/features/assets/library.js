@@ -6,6 +6,13 @@ export const BUILTIN_ASSETS = [
   { id: 'flower-bed', name: 'Flower bed', src: '/assets/decoration/flower-bed.svg', widthPx: 64, heightPx: 64, category: 'decoration', preferredLayer: 2, renderMode: 'sprite', locked: false },
 ]
 
+// Internal render variants; these are intentionally not town assets or editor choices.
+export const GRASS_VARIANT_SOURCES = [
+  '/assets/baseplate/grass-tile.svg',
+  '/assets/baseplate/grass-tile-variant-2.svg',
+  '/assets/baseplate/grass-tile-variant-3.svg',
+]
+
 export const BUILDING_ASSETS = ['textbook', 'sem', 'genyo', 'checkbox', 'training', 'mind', 'sales'].map((id) => ({
   id, name: id, src: `/assets/buildings/${id}.svg`, widthPx: 192, heightPx: 224, category: 'buildings', preferredLayer: 2, renderMode: 'sprite', locked: false,
 }))

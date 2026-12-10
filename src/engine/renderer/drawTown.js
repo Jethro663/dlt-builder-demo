@@ -1,5 +1,6 @@
 import { getAssetFootprint } from '../grid/model.js'
 import { drawGroundTile, tileScreenPosition } from './isometric.js'
+import { GRASS_VARIANT_SOURCES } from '../../features/assets/library.js'
 
 const imageCache = new Map()
 const GRASS_VERGE_WIDTH = 1
@@ -117,6 +118,37 @@ function drawGrassVerge(context, project, assets, originX, originY) {
   context.restore()
 }
 
+function grassVariantsByCell(project, assets) {
+  const terrainAt = new Map()
+  for (const placement of project.placements) {
+    if (placement.layer !== 1) continue
+    const asset = assets.get(placement.assetId)
+    if (asset?.renderMode !== 'ground') continue
+    const footprint = getAssetFootprint(asset)
+    for (let y = placement.y; y < placement.y + footprint.rows; y++) {
+      for (let x = placement.x; x < placement.x + footprint.columns; x++) {
+        terrainAt.set(`${x},${y}`, asset.terrainType || asset.id)
+      }
+    }
+  }
+
+  const variantAt = new Map()
+  for (let y = 0; y < project.map.heightTiles; y++) {
+    for (let x = 0; x < project.map.widthTiles; x++) {
+      const key = `${x},${y}`
+      if (terrainAt.get(key) !== 'grass') continue
+      const seed = Math.sin((x + 1) * 127.1 + (y + 1) * 311.7) * 43758.5453
+      let variant = Math.floor((seed - Math.floor(seed)) * GRASS_VARIANT_SOURCES.length)
+      const previous = [variantAt.get(`${x - 1},${y}`), variantAt.get(`${x},${y - 1}`)]
+      for (let attempts = 0; previous.includes(variant) && attempts < GRASS_VARIANT_SOURCES.length; attempts++) {
+        variant = (variant + 1) % GRASS_VARIANT_SOURCES.length
+      }
+      variantAt.set(key, variant)
+    }
+  }
+  return variantAt
+}
+
 function drawTerrainTransitions(context, project, assets, originX, originY) {
   const terrainAt = new Map()
   for (let y = -GRASS_VERGE_WIDTH; y < project.map.heightTiles + GRASS_VERGE_WIDTH; y++) {
@@ -192,6 +224,8 @@ export function drawTown(context, project, options = {}) {
   context.translate(0, 22)
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]))
   const byLayer = new Map(project.placements.map((placement) => [placement.id, placement]))
+  const grassVariants = layers.includes(1) ? grassVariantsByCell(project, assets) : new Map()
+  const grassImages = layers.includes(1) ? GRASS_VARIANT_SOURCES.map((src) => imageFor({ src })) : []
   if (layers.includes(1)) drawGrassVerge(context, project, assets, originX, originY)
   for (const placement of project.placements.filter((item) => item.layer === 1).sort((a, b) => (a.x + a.y) - (b.x + b.y))) {
     const asset = assets.get(placement.assetId)
@@ -199,7 +233,11 @@ export function drawTown(context, project, options = {}) {
     const image = imageFor(asset)
     if (!image) continue
     const { x, y } = tileScreenPosition(placement.x, placement.y, originX, originY)
-    if (asset.renderMode === 'ground') drawGroundTile(context, image, x + placement.offsetX, y + placement.offsetY, asset.widthPx, asset.heightPx)
+    if (asset.renderMode === 'ground') {
+      const variantIndex = asset.terrainType === 'grass' ? grassVariants.get(`${placement.x},${placement.y}`) : undefined
+      const groundImage = variantIndex === undefined ? image : grassImages[variantIndex] || image
+      drawGroundTile(context, groundImage, x + placement.offsetX, y + placement.offsetY, asset.widthPx, asset.heightPx)
+    }
     else {
       const size = displaySize(asset)
       const anchor = spriteAnchor(placement, asset, originX, originY)

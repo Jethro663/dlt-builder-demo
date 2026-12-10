@@ -16,6 +16,11 @@ export default function TownCanvas({ project, filter = 'all', showGrid = false, 
   const previewRef = useRef(null)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
+  const suppressClickTimeoutRef = useRef(null)
+  const suppressClickUntilRef = useRef(0)
+  const activeTouchPointersRef = useRef(new Map())
+  const pinchRef = useRef(null)
+  const ignoreTouchPointersRef = useRef(false)
   const spaceHeldRef = useRef(false)
   const visibleLayers = filter === 'all' ? [1, 2, 3] : [Number(filter)]
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -41,6 +46,8 @@ export default function TownCanvas({ project, filter = 'all', showGrid = false, 
       window.removeEventListener('blur', onWindowBlur)
     }
   }, [])
+
+  useEffect(() => () => window.clearTimeout(suppressClickTimeoutRef.current), [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -73,9 +80,19 @@ export default function TownCanvas({ project, filter = 'all', showGrid = false, 
     return { point, bounds, screen: { x: world.x, y: world.y - 22 }, originX, originY }
   }
   const hitPlacement = ({ point, screen, originX, originY }) => hitTestAtScreen(project, screen, originX, originY, visibleLayers) || hitTestPlacement(project, point, visibleLayers)
+  const suppressNextClick = () => {
+    suppressClickRef.current = true
+    window.clearTimeout(suppressClickTimeoutRef.current)
+    suppressClickTimeoutRef.current = window.setTimeout(() => { suppressClickRef.current = false }, 500)
+  }
   const handleClick = (event) => {
     if (event.button !== 0) return
-    if (suppressClickRef.current) { suppressClickRef.current = false; return }
+    if (pinchRef.current || ignoreTouchPointersRef.current || Date.now() < suppressClickUntilRef.current) return
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      window.clearTimeout(suppressClickTimeoutRef.current)
+      return
+    }
     const located = locate(event)
     if (armedAsset) {
       const asset = project.assets.find((item) => item.id === armedAsset)
@@ -95,10 +112,36 @@ export default function TownCanvas({ project, filter = 'all', showGrid = false, 
     }
     if (event.button !== 0 && event.button !== 1) return
     if (event.button === 1) event.preventDefault()
+    if (event.pointerType === 'touch') {
+      const bounds = canvasRef.current.getBoundingClientRect()
+      activeTouchPointersRef.current.set(event.pointerId, { x: event.clientX - bounds.left, y: event.clientY - bounds.top })
+      if (!ignoreTouchPointersRef.current && !pinchRef.current && activeTouchPointersRef.current.size >= 2) {
+        canvasRef.current.setPointerCapture(event.pointerId)
+        const pointers = [...activeTouchPointersRef.current.entries()].slice(0, 2)
+        const [[firstId, first], [secondId, second]] = pointers
+        const startCenter = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }
+        pinchRef.current = {
+          pointerIds: [firstId, secondId],
+          startDistance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
+          startCenter,
+          startZoomFactor: zoomFactor,
+          startPan: pan,
+        }
+        dragRef.current = null
+        previewRef.current = null
+        setDragPreview(null)
+        setIsDragging(true)
+        return
+      }
+      if (ignoreTouchPointersRef.current || pinchRef.current) {
+        canvasRef.current.setPointerCapture(event.pointerId)
+        return
+      }
+    }
     const located = locate(event)
     const placement = !armedAsset && !spaceHeldRef.current ? hitPlacement(located) : null
     const canMove = placement && onMove && !placement.locked && placement.layer !== 1
-    if (canMove) onSelect?.(placement)
+    if (canMove && event.pointerType !== 'touch') onSelect?.(placement)
     dragRef.current = {
       pointerId: event.pointerId,
       mode: event.button === 1 || spaceHeldRef.current || !canMove ? 'pan' : 'move',
@@ -114,6 +157,27 @@ export default function TownCanvas({ project, filter = 'all', showGrid = false, 
     canvasRef.current.setPointerCapture(event.pointerId)
   }
   const handlePointerMove = (event) => {
+    if (event.pointerType === 'touch' && activeTouchPointersRef.current.has(event.pointerId)) {
+      const bounds = canvasRef.current.getBoundingClientRect()
+      activeTouchPointersRef.current.set(event.pointerId, { x: event.clientX - bounds.left, y: event.clientY - bounds.top })
+      const pinch = pinchRef.current
+      if (pinch?.pointerIds.includes(event.pointerId)) {
+        const first = activeTouchPointersRef.current.get(pinch.pointerIds[0])
+        const second = activeTouchPointersRef.current.get(pinch.pointerIds[1])
+        if (!first || !second || !onZoomChange) return
+        const center = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }
+        const distance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y))
+        const nextZoomFactor = Math.max(0.5, Math.min(2.5, pinch.startZoomFactor * distance / pinch.startDistance))
+        const zoomRatio = nextZoomFactor / pinch.startZoomFactor
+        setPan({
+          x: center.x - (pinch.startCenter.x - pinch.startPan.x) * zoomRatio,
+          y: center.y - (pinch.startCenter.y - pinch.startPan.y) * zoomRatio,
+        })
+        onZoomChange(nextZoomFactor)
+        return
+      }
+      if (ignoreTouchPointersRef.current || pinchRef.current) return
+    }
     const drag = dragRef.current
     if (drag && drag.pointerId === event.pointerId) {
       const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY)
@@ -150,10 +214,32 @@ export default function TownCanvas({ project, filter = 'all', showGrid = false, 
     renderRef.current()
   }
   const finishPointer = (event, canceled = false) => {
+    if (event.pointerType === 'touch') {
+      activeTouchPointersRef.current.delete(event.pointerId)
+      const pinch = pinchRef.current
+      if (pinch?.pointerIds.includes(event.pointerId)) {
+        pinchRef.current = null
+        ignoreTouchPointersRef.current = true
+        dragRef.current = null
+        previewRef.current = null
+        setDragPreview(null)
+        setIsDragging(false)
+        suppressClickUntilRef.current = Date.now() + 300
+        if (activeTouchPointersRef.current.size === 0) ignoreTouchPointersRef.current = false
+        return
+      }
+      if (activeTouchPointersRef.current.size === 0) {
+        if (ignoreTouchPointersRef.current) suppressClickUntilRef.current = Date.now() + 300
+        ignoreTouchPointersRef.current = false
+      }
+    }
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    if (drag.moved) suppressClickRef.current = true
-    if (!canceled && drag.moved && drag.mode === 'move' && drag.valid && drag.candidate) onMove?.(drag.placement.id, drag.candidate)
+    if (drag.moved) suppressNextClick()
+    if (!canceled && drag.moved && drag.mode === 'move' && drag.valid && drag.candidate) {
+      onMove?.(drag.placement.id, drag.candidate)
+      if (event.pointerType === 'touch') onSelect?.(drag.placement)
+    }
     dragRef.current = null
     setDragPreview(null)
     setIsDragging(false)

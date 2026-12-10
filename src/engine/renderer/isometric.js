@@ -23,6 +23,8 @@ export function screenToTile(screenX, screenY, originX, originY) {
 export function drawGroundTile(context, image, screenX, screenY, width = 64, height = 64) {
   context.save()
   context.transform(0.5, 0.25, -0.5, 0.25, screenX + 32, screenY)
-  context.drawImage(image, 0, 0, width, height)
+  // Bleed opaque ground art slightly past cell edges to cover canvas antialias gaps.
+  const bleed = Math.min(0.75, width / 32, height / 32)
+  context.drawImage(image, -bleed, -bleed, width + bleed * 2, height + bleed * 2)
   context.restore()
 }

@@ -1,3 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect width="64" height="64" fill="#8b91a1"/>
+  <defs>
+    <pattern id="asphalt-grain" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="4" r=".8" fill="#d2d6db" opacity=".19"/>
+      <circle cx="11" cy="12" r="1" fill="#4d5969" opacity=".2"/>
+      <path d="M7 1l1 1m4 6 1-1M1 13l1-1" stroke="#596575" stroke-width=".8" opacity=".22"/>
+    </pattern>
+  </defs>
+  <rect width="64" height="64" fill="#7d8797"/>
+  <rect width="64" height="64" fill="url(#asphalt-grain)"/>
 </svg>
