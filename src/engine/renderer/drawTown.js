@@ -2,6 +2,7 @@ import { getAssetFootprint } from '../grid/model.js'
 import { drawGroundTile, tileScreenPosition } from './isometric.js'
 
 const imageCache = new Map()
+const GRASS_VERGE_WIDTH = 1
 function imageFor(asset) {
   if (!asset?.src) return null
   if (!imageCache.has(asset.src)) {
@@ -14,13 +15,15 @@ function imageFor(asset) {
   return image.complete && image.naturalWidth ? image : null
 }
 
-export function mapViewport(map, width, height, zoomFactor = 1) {
-  const pixelWidth = (map.widthTiles + map.heightTiles) * 32
-  const pixelHeight = (map.widthTiles + map.heightTiles) * 16 + 32
-  const fitZoom = Math.min(1, (width - 40) / pixelWidth, (height - 100) / pixelHeight)
+export function mapViewport(map, width, height, zoomFactor = 1, includeGrassVerge = true) {
+  const verge = includeGrassVerge ? GRASS_VERGE_WIDTH * 2 : 0
+  const fitWidth = (map.widthTiles + map.heightTiles + verge * 2) * 32
+  const fitHeight = (map.widthTiles + map.heightTiles + verge * 2) * 16 + 32
+  const contentHeight = (map.widthTiles + map.heightTiles) * 16 + 32
+  const fitZoom = Math.min(1, (width - 40) / fitWidth, (height - 100) / fitHeight)
   const fittedZoom = Math.max(0.1, Math.min(3, fitZoom * Math.max(0.5, Math.min(2.5, zoomFactor))))
   const originX = width / (2 * fittedZoom) - (map.widthTiles - map.heightTiles) * 16 - 16
-  const originY = (height / fittedZoom - pixelHeight) / 2 - 22
+  const originY = (height / fittedZoom - contentHeight) / 2 - 22
   return { zoom: fittedZoom, originX, originY }
 }
 
@@ -33,6 +36,123 @@ function spriteAnchor(placement, asset, originX, originY) {
   const footprint = getAssetFootprint(asset)
   const position = tileScreenPosition(placement.x + (footprint.columns - 1) / 2, placement.y + (footprint.rows - 1) / 2, originX, originY)
   return { x: position.x + 32 + (placement.offsetX || 0), y: position.y + 16 + (placement.offsetY || 0) }
+}
+
+function grassVergeOutline(map, originX, originY) {
+  const corners = [
+    tileScreenPosition(-1, -1, originX, originY),
+    tileScreenPosition(map.widthTiles, -1, originX, originY),
+    tileScreenPosition(map.widthTiles, map.heightTiles, originX, originY),
+    tileScreenPosition(-1, map.heightTiles, originX, originY),
+  ].map((point, index) => {
+    if (index === 0) return { x: point.x + 32, y: point.y }
+    if (index === 1) return { x: point.x + 64, y: point.y + 16 }
+    if (index === 2) return { x: point.x + 32, y: point.y + 32 }
+    return { x: point.x, y: point.y + 16 }
+  })
+  const outline = []
+  for (let side = 0; side < corners.length; side++) {
+    const start = corners[side]
+    const end = corners[(side + 1) % corners.length]
+    const dx = end.x - start.x
+    const dy = end.y - start.y
+    const length = Math.hypot(dx, dy)
+    const segments = Math.max(1, Math.ceil(length / 24))
+    for (let segment = 0; segment < segments; segment++) {
+      const progress = segment / segments
+      const seed = Math.sin((side + 1) * 127.1 + (segment + 1) * 311.7) * 43758.5453
+      const variation = (seed - Math.floor(seed) - 0.5) * 7
+      outline.push({
+        x: start.x + dx * progress - (dy / length) * variation,
+        y: start.y + dy * progress + (dx / length) * variation,
+      })
+    }
+  }
+  return outline
+}
+
+function traceGrassVerge(context, outline) {
+  context.beginPath()
+  const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  const start = midpoint(outline.at(-1), outline[0])
+  context.moveTo(start.x, start.y)
+  for (let index = 0; index < outline.length; index++) {
+    const current = outline[index]
+    const next = outline[(index + 1) % outline.length]
+    const end = midpoint(current, next)
+    context.quadraticCurveTo(current.x, current.y, end.x, end.y)
+  }
+  context.closePath()
+}
+
+function drawGrassVerge(context, project, assets, originX, originY) {
+  const outline = grassVergeOutline(project.map, originX, originY)
+  const grass = assets.get('grass')
+  const image = grass?.renderMode === 'ground' ? imageFor(grass) : null
+
+  context.save()
+  context.shadowColor = 'rgba(33,54,42,.16)'
+  context.shadowBlur = 10
+  context.shadowOffsetY = 4
+  context.fillStyle = '#91d65b'
+  traceGrassVerge(context, outline)
+  context.fill()
+  context.restore()
+
+  context.save()
+  context.fillStyle = '#91d65b'
+  traceGrassVerge(context, outline)
+  context.fill()
+  if (image) {
+    traceGrassVerge(context, outline)
+    context.clip()
+    for (let y = -GRASS_VERGE_WIDTH; y < project.map.heightTiles + GRASS_VERGE_WIDTH; y++) {
+      for (let x = -GRASS_VERGE_WIDTH; x < project.map.widthTiles + GRASS_VERGE_WIDTH; x++) {
+        if (x >= 0 && x < project.map.widthTiles && y >= 0 && y < project.map.heightTiles) continue
+        const point = tileScreenPosition(x, y, originX, originY)
+        drawGroundTile(context, image, point.x, point.y, grass.widthPx, grass.heightPx)
+      }
+    }
+  }
+  context.restore()
+}
+
+function drawTerrainTransitions(context, project, assets, originX, originY) {
+  const terrainAt = new Map()
+  for (let y = -GRASS_VERGE_WIDTH; y < project.map.heightTiles + GRASS_VERGE_WIDTH; y++) {
+    for (let x = -GRASS_VERGE_WIDTH; x < project.map.widthTiles + GRASS_VERGE_WIDTH; x++) {
+      if (x < 0 || x >= project.map.widthTiles || y < 0 || y >= project.map.heightTiles) terrainAt.set(`${x},${y}`, 'grass')
+    }
+  }
+  for (const placement of project.placements) {
+    if (placement.layer !== 1) continue
+    const asset = assets.get(placement.assetId)
+    if (asset?.renderMode !== 'ground') continue
+    const footprint = getAssetFootprint(asset)
+    const terrain = asset.terrainType || asset.id
+    for (let y = placement.y; y < placement.y + footprint.rows; y++) {
+      for (let x = placement.x; x < placement.x + footprint.columns; x++) terrainAt.set(`${x},${y}`, terrain)
+    }
+  }
+
+  context.save()
+  context.strokeStyle = 'rgba(50,62,76,.22)'
+  context.lineWidth = 1.25
+  context.beginPath()
+  for (const [cell, terrain] of terrainAt) {
+    const [x, y] = cell.split(',').map(Number)
+    const point = tileScreenPosition(x, y, originX, originY)
+    if (terrainAt.has(`${x + 1},${y}`) && terrainAt.get(`${x + 1},${y}`) !== terrain) {
+      context.moveTo(point.x + 64, point.y + 16)
+      context.lineTo(point.x + 32, point.y + 32)
+    }
+    if (terrainAt.has(`${x},${y + 1}`) && terrainAt.get(`${x},${y + 1}`) !== terrain) {
+      context.moveTo(point.x + 32, point.y + 32)
+      context.lineTo(point.x, point.y + 16)
+    }
+  }
+  context.stroke()
+  context.restore()
 }
 
 function drawProceduralSky(context, width, height, pan) {
@@ -65,13 +185,14 @@ export function drawTown(context, project, options = {}) {
   const { width, height, layers = [1, 2, 3], showGrid = false, selectedId = null, placementPreview = null, zoomFactor = 1, pan = { x: 0, y: 0 } } = options
   context.clearRect(0, 0, width, height)
   drawProceduralSky(context, width, height, pan)
-  const { zoom, originX, originY } = mapViewport(project.map, width, height, zoomFactor)
+  const { zoom, originX, originY } = mapViewport(project.map, width, height, zoomFactor, layers.includes(1))
   context.save()
   context.scale(zoom, zoom)
   context.translate(pan.x / zoom, pan.y / zoom)
   context.translate(0, 22)
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]))
   const byLayer = new Map(project.placements.map((placement) => [placement.id, placement]))
+  if (layers.includes(1)) drawGrassVerge(context, project, assets, originX, originY)
   for (const placement of project.placements.filter((item) => item.layer === 1).sort((a, b) => (a.x + a.y) - (b.x + b.y))) {
     const asset = assets.get(placement.assetId)
     if (!asset || !layers.includes(1)) continue
@@ -85,6 +206,7 @@ export function drawTown(context, project, options = {}) {
       context.drawImage(image, anchor.x - size.width / 2, anchor.y - size.height, size.width, size.height)
     }
   }
+  if (layers.includes(1)) drawTerrainTransitions(context, project, assets, originX, originY)
   if (showGrid) {
     context.strokeStyle = 'rgba(39,66,77,.23)'
     context.lineWidth = 1

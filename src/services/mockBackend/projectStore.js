@@ -59,7 +59,7 @@ export function migrateTownPayload(payload) {
     schemaVersion: 2,
     assets: (payload.assets || []).map((asset) => {
       const current = builtins.get(asset.id)
-      return current ? { ...asset, src: current.src, widthPx: current.widthPx, heightPx: current.heightPx, locked: current.locked } : asset
+      return current ? { ...asset, src: current.src, widthPx: current.widthPx, heightPx: current.heightPx, terrainType: current.terrainType, locked: current.locked } : asset
     }),
   }
 }

@@ -67,7 +67,7 @@ export default function TownCanvas({ project, filter = 'all', showGrid = false, 
   const locate = (event) => {
     const canvas = canvasRef.current
     const bounds = canvas.getBoundingClientRect()
-    const { zoom, originX, originY } = mapViewport(project.map, bounds.width, bounds.height, zoomFactor)
+    const { zoom, originX, originY } = mapViewport(project.map, bounds.width, bounds.height, zoomFactor, visibleLayers.includes(1))
     const world = viewportToWorld(event.clientX, event.clientY, bounds, zoom, pan)
     const point = screenToTile(world.x, world.y - 22, originX, originY)
     return { point, bounds, screen: { x: world.x, y: world.y - 22 }, originX, originY }
